@@ -1353,6 +1353,31 @@
         </table>
     </div>
 
+    <!-- HISTORIAL LP DE TEMPORADA -->
+    <section class="lp-history-container" id="lpHistorySection">
+        <h2 class="lp-history-title" id="lpHistoryTitle">Evolución de LP de temporada</h2>
+        <p class="lp-history-subtitle" id="lpHistorySubtitle">Cargando historial...</p>
+
+        <div class="lp-history-toolbar">
+            <div class="lp-history-modes">
+                <button type="button" class="lp-history-mode active" id="lpModeAbsolute">LP acumulados</button>
+                <button type="button" class="lp-history-mode" id="lpModeDelta">Variación diaria</button>
+            </div>
+            <div class="lp-history-status" id="lpHistoryStatus" aria-live="polite">Consultando Azure...</div>
+        </div>
+
+        <div class="lp-history-chart-wrap" id="lpHistoryChartWrap" style="display:none;">
+            <canvas id="lpHistoryChart"></canvas>
+        </div>
+
+        <div class="lp-history-legend" id="lpHistoryLegend"></div>
+        <p class="lp-history-help">
+            Pasa el ratón por una línea para resaltarla. Haz clic sobre dos líneas para compararlas.
+            Pulsa un jugador en la leyenda para ocultarlo o mostrarlo. En variación diaria, cada valor
+            representa el cambio desde la captura anterior disponible de ese jugador.
+        </p>
+    </section>
+    
     <div class="visual-stats-container" id="visualStats" style="display: none;">
         <h2 class="visual-stats-title">Estadisticas visuales - Ultimas 20 Partidas</h2>
         <div class="player-stats-grid" id="playerStatsGrid">
