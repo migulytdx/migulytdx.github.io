@@ -1279,6 +1279,160 @@
         }
 
     </style>
+<style>
+    /* --- LP SEASON HISTORY --- */
+    .lp-history-container {
+        max-width: 1500px;
+        margin: 40px auto;
+        padding: 18px;
+        text-align: left;
+        background: #0a0a0c;
+        border: 2px solid #c8aa6e;
+        border-radius: 10px;
+        box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+    }
+
+    .lp-history-title {
+        margin: 0 0 6px;
+        color: #c8aa6e;
+        text-align: center;
+        font-size: 1.45em;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+    }
+
+    .lp-history-subtitle {
+        margin: 0 0 18px;
+        color: #777;
+        font-size: 0.85em;
+        text-align: center;
+    }
+
+    .lp-history-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+
+    .lp-history-modes {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .lp-history-mode {
+        padding: 8px 13px;
+        border: 1px solid #6b6048;
+        border-radius: 5px;
+        background: #151a21;
+        color: #a09b8c;
+        cursor: pointer;
+        font-weight: bold;
+    }
+
+    .lp-history-mode.active {
+        border-color: #c8aa6e;
+        background: #28251e;
+        color: #c8aa6e;
+    }
+
+    .lp-history-status {
+        color: #777;
+        font-size: 0.82em;
+    }
+
+    .lp-history-chart-wrap {
+        position: relative;
+        width: 100%;
+        height: 440px;
+        padding: 8px 2px 2px;
+    }
+
+    .lp-history-legend {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 7px;
+        margin-top: 16px;
+    }
+
+    .lp-legend-item {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        min-width: 0;
+        padding: 7px 9px;
+        border: 1px solid #30343a;
+        border-radius: 6px;
+        background: #151a21;
+        color: #d7d2c5;
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.15s, opacity 0.15s;
+    }
+
+    .lp-legend-item:hover { border-color: #c8aa6e; }
+    .lp-legend-item.is-hidden { opacity: 0.38; }
+    .lp-legend-item.is-selected { border-color: #e4c47d; box-shadow: 0 0 0 1px rgba(200,170,110,0.25); }
+
+    .lp-legend-item img {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 1px solid #c8aa6e;
+        flex-shrink: 0;
+    }
+
+    .lp-legend-color {
+        width: 18px;
+        height: 3px;
+        border-radius: 3px;
+        flex-shrink: 0;
+    }
+
+    .lp-legend-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        font-size: 0.88em;
+    }
+
+    .lp-legend-state {
+        color: #777;
+        font-size: 0.7em;
+        text-transform: uppercase;
+        flex-shrink: 0;
+    }
+
+    .lp-history-help {
+        margin: 12px 0 0;
+        color: #666;
+        font-size: 0.78em;
+        line-height: 1.5;
+    }
+
+    @media (max-width: 768px) {
+        .lp-history-container { margin: 20px 0; padding: 12px 9px; }
+        .lp-history-title { font-size: 1.15em; }
+        .lp-history-toolbar { align-items: flex-start; }
+        .lp-history-chart-wrap { height: 340px; }
+        .lp-history-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .lp-legend-item { gap: 6px; padding: 6px; }
+        .lp-legend-item img { width: 25px; height: 25px; }
+        .lp-legend-state { display: none; }
+    }
+
+    @media (max-width: 420px) {
+        .lp-history-legend { grid-template-columns: 1fr; }
+    }
+</style>
+
+
+    
 </head>
 
 <body>
