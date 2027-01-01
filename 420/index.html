@@ -1278,8 +1278,8 @@
         }
         
     </style>
-    
-    <style>
+
+<style>
     /* --- LP SEASON HISTORY --- */
     .lp-history-container {
         max-width: 1500px;
@@ -1430,8 +1430,7 @@
         .lp-history-legend { grid-template-columns: 1fr; }
     }
 </style>
-    
-    
+
 </head>
 
 <body>
@@ -1506,6 +1505,7 @@
         </table>
     </div>
 
+
     <!-- HISTORIAL LP DE TEMPORADA -->
     <section class="lp-history-container" id="lpHistorySection">
         <h2 class="lp-history-title" id="lpHistoryTitle">Evolución de LP de temporada</h2>
@@ -1567,7 +1567,6 @@
 
     <script>
         const apiUrl = "https://migulytdxlol-ggfybggxdnf8ashr.spaincentral-01.azurewebsites.net/api/GetLoLStats";
-        const lpHistoryApiUrl = "https://migulytdxlol-ggfybggxdnf8ashr.spaincentral-01.azurewebsites.net/api/lp-history";
         const CACHE_KEY = "lol_dashboard_cache";
         const CACHE_TIMESTAMP_KEY = "lol_dashboard_cache_timestamp";
         const API_REFRESH_TIMESTAMP_KEY = "lol_dashboard_api_refresh_timestamp";
@@ -2662,6 +2661,452 @@
                 }
             });
         }
+    
+
+        // =========================================================
+        // LP HISTORY - GRAFICA DE EVOLUCION DE TEMPORADA
+        // La URL se construye a partir de apiUrl. Al duplicar el HTML
+        // para Flex y cambiar apiUrl, este endpoint apuntara a esa App.
+        // =========================================================
+
+        const lpHistoryApiUrl = new URL("/api/lp-history", apiUrl).toString();
+        const lpHistoryColors = [
+            "#55aaff", "#e4b85c", "#55c994", "#d879d8", "#ef7777",
+            "#8e83ed", "#d5d5d5", "#d58b58", "#70cbd0", "#b0c879",
+            "#e68ab0", "#9aa7b5"
+        ];
+
+        let lpHistoryChart = null;
+        let lpHistoryPayload = null;
+        let lpHistoryMode = "absolute";
+        let lpHistoryVisiblePlayers = new Set();
+        let lpHistorySelectedPlayers = [];
+
+        async function loadLPHistory() {
+            const status = document.getElementById("lpHistoryStatus");
+            const subtitle = document.getElementById("lpHistorySubtitle");
+
+            try {
+                const response = await fetch(lpHistoryApiUrl, { cache: "no-store" });
+                if (!response.ok) {
+                    throw new Error(`Azure devolvió HTTP ${response.status}`);
+                }
+
+                const payload = await response.json();
+                if (!payload.success) {
+                    throw new Error(payload.error || "La función no pudo devolver el historial.");
+                }
+
+                lpHistoryPayload = payload;
+                const queueLabel = payload.queue === "flex" ? "Ranked Flex" : "Ranked Solo/Duo";
+                document.getElementById("lpHistoryTitle").textContent = `Evolución de LP - ${queueLabel}`;
+
+                if (!payload.dataAvailable || !Array.isArray(payload.players) || payload.players.length === 0) {
+                    subtitle.textContent = `Temporada ${payload.seasonId || "actual"}`;
+                    status.textContent = "Todavía no hay capturas históricas.";
+                    document.getElementById("lpHistoryChartWrap").style.display = "none";
+                    document.getElementById("lpHistoryLegend").innerHTML = "";
+                    return;
+                }
+
+                const recordCount = Number(payload.recordCount || 0);
+                subtitle.textContent = `Temporada ${payload.seasonId} · ${recordCount} capturas registradas`;
+                status.textContent = payload.lastUpdated
+                    ? `Última captura: ${formatLPHistoryDateTime(payload.lastUpdated)}`
+                    : "Historial cargado";
+
+                const validPlayers = payload.players.filter(player =>
+                    player && player.puuid && Array.isArray(player.history) && player.history.length > 0
+                );
+
+                if (validPlayers.length === 0) {
+                    status.textContent = "El archivo existe, pero no contiene registros válidos.";
+                    return;
+                }
+
+                // Al cargar por primera vez, todos los jugadores comienzan visibles.
+                lpHistoryVisiblePlayers = new Set(validPlayers.map(player => player.puuid));
+                lpHistorySelectedPlayers = [];
+
+                renderLPHistory(validPlayers);
+            } catch (error) {
+                console.error("Error cargando LP history:", error);
+                status.textContent = `No se pudo cargar el historial: ${error.message}`;
+                subtitle.textContent = "Comprueba la función GetLPHistory y la configuración CORS de Azure.";
+            }
+        }
+
+        function formatLPHistoryDate(dateString) {
+            // Evita desfases por zona horaria al interpretar yyyy-MM-dd.
+            const parts = String(dateString).split("-").map(Number);
+            if (parts.length !== 3 || parts.some(Number.isNaN)) return dateString;
+            const date = new Date(parts[0], parts[1] - 1, parts[2]);
+            return date.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "2-digit" });
+        }
+
+        function formatLPHistoryDateTime(value) {
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return value;
+            return date.toLocaleString("es-ES", {
+                day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+            });
+        }
+
+        function renderLPHistory(players) {
+            const allDates = [...new Set(
+                players.flatMap(player => player.history.map(point => point.date))
+            )].sort();
+
+            if (allDates.length === 0) return;
+
+            const chartDatasets = players.map((player, index) => {
+                const color = lpHistoryColors[index % lpHistoryColors.length];
+                const history = [...player.history].sort((a, b) => a.date.localeCompare(b.date));
+                const pointsByDate = new Map(history.map(point => [point.date, point]));
+
+                // Para variación diaria comparamos contra la captura anterior existente,
+                // aunque haya días sin captura intermedia.
+                const deltaByDate = new Map();
+                let previousScore = null;
+                history.forEach(point => {
+                    const score = Number(point.totalScore);
+                    deltaByDate.set(
+                        point.date,
+                        previousScore === null ? null : score - previousScore
+                    );
+                    previousScore = score;
+                });
+
+                return {
+                    puuid: player.puuid,
+                    label: `${player.name || "Jugador"}#${player.tag || ""}`,
+                    name: player.name || "Jugador",
+                    tag: player.tag || "",
+                    profileIcon: player.profileIcon,
+                    color,
+                    data: allDates.map(date => {
+                        if (lpHistoryMode === "absolute") {
+                            const point = pointsByDate.get(date);
+                            return point ? Number(point.totalScore) : null;
+                        }
+                        return deltaByDate.has(date) ? deltaByDate.get(date) : null;
+                    }),
+                    pointMeta: allDates.map(date => pointsByDate.get(date) || null),
+                    absoluteValues: allDates.map(date => {
+                        const point = pointsByDate.get(date);
+                        return point ? Number(point.totalScore) : null;
+                    }),
+                    deltaValues: allDates.map(date => deltaByDate.has(date) ? deltaByDate.get(date) : null),
+                    borderColor: color,
+                    backgroundColor: lpHistoryMode === "absolute" ? color : hexToRgba(color, 0.72),
+                    borderWidth: 2,
+                    pointRadius: lpHistoryMode === "absolute" ? 2 : 1,
+                    pointHoverRadius: 5,
+                    pointBackgroundColor: color,
+                    pointBorderColor: "#091428",
+                    pointBorderWidth: 1,
+                    tension: 0.24,
+                    spanGaps: false,
+                    fill: false,
+                    borderRadius: 3,
+                    maxBarThickness: 18
+                };
+            });
+
+            drawLPHistoryChart(allDates, chartDatasets);
+            renderLPHistoryLegend(chartDatasets);
+        }
+
+        function hexToRgba(hex, alpha) {
+            const clean = hex.replace("#", "");
+            const value = parseInt(clean, 16);
+            const r = (value >> 16) & 255;
+            const g = (value >> 8) & 255;
+            const b = value & 255;
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        function drawLPHistoryChart(dates, datasets) {
+            const canvas = document.getElementById("lpHistoryChart");
+            const wrapper = document.getElementById("lpHistoryChartWrap");
+            wrapper.style.display = "block";
+
+            if (lpHistoryChart) {
+                lpHistoryChart.destroy();
+                lpHistoryChart = null;
+            }
+
+            const visibleDatasets = datasets.map(dataset => ({
+                ...dataset,
+                hidden: !lpHistoryVisiblePlayers.has(dataset.puuid)
+            }));
+
+            lpHistoryChart = new Chart(canvas, {
+                type: lpHistoryMode === "absolute" ? "line" : "bar",
+                data: {
+                    labels: dates,
+                    datasets: visibleDatasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 250 },
+                    interaction: {
+                        mode: "index",
+                        intersect: false,
+                        axis: "x"
+                    },
+                    onHover: (event, activeElements, chart) => {
+                        // La tooltip usa modo index para comparar todos los jugadores
+                        // en una fecha, pero el resaltado necesita el dataset mas cercano
+                        // al cursor, no el primero de esa fecha.
+                        const nearest = chart.getElementsAtEventForMode(
+                            event,
+                            "nearest",
+                            { intersect: false, axis: "xy" },
+                            false
+                        );
+                        const hoveredDataset = nearest.length ? nearest[0].datasetIndex : -1;
+                        let changed = false;
+
+                        chart.data.datasets.forEach((dataset, index) => {
+                            const selected = lpHistorySelectedPlayers.includes(dataset.puuid);
+                            const isFocused = hoveredDataset === index;
+                            const isDimmed = hoveredDataset !== -1 && !isFocused;
+                            const nextWidth = isFocused ? 4 : (selected ? 3 : 2);
+                            const nextColor = isDimmed
+                                ? hexToRgba(dataset.color, 0.18)
+                                : dataset.color;
+                            const nextBackground = lpHistoryMode === "absolute"
+                                ? nextColor
+                                : hexToRgba(dataset.color, isDimmed ? 0.12 : 0.72);
+
+                            if (dataset.borderWidth !== nextWidth || dataset.borderColor !== nextColor || dataset.backgroundColor !== nextBackground) {
+                                dataset.borderWidth = nextWidth;
+                                dataset.borderColor = nextColor;
+                                dataset.backgroundColor = nextBackground;
+                                changed = true;
+                            }
+                        });
+
+                        if (changed) chart.update("none");
+                    },
+                    onClick: (event, activeElements, chart) => {
+                        // Selecciona la linea mas cercana al punto pulsado.
+                        const hits = chart.getElementsAtEventForMode(
+                            event,
+                            "nearest",
+                            { intersect: false, axis: "xy" },
+                            false
+                        );
+
+                        if (!hits.length) return;
+                        const dataset = chart.data.datasets[hits[0].datasetIndex];
+                        toggleLPHistoryComparison(dataset.puuid);
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            mode: "index",
+                            intersect: false,
+                            backgroundColor: "rgba(10, 10, 12, 0.97)",
+                            titleColor: "#c8aa6e",
+                            bodyColor: "#f0e6d2",
+                            borderColor: "#665638",
+                            borderWidth: 1,
+                            padding: 10,
+                            callbacks: {
+                                title: items => items.length ? formatLPHistoryDate(items[0].label) : "",
+                                label: context => {
+                                    const dataset = context.dataset;
+                                    const value = context.parsed.y;
+                                    if (value === null || Number.isNaN(value)) return null;
+
+                                    if (lpHistoryMode === "delta") {
+                                        const sign = value > 0 ? "+" : "";
+                                        return `${dataset.label}: ${sign}${value} LP`;
+                                    }
+
+                                    const point = dataset.pointMeta[context.dataIndex];
+                                    if (!point) return `${dataset.label}: sin captura`;
+                                    const rankText = `${point.tier || ""} ${point.rank || ""}`.trim();
+                                    return `${dataset.label}: ${rankText} · ${point.lp} LP (${point.totalScore} escala)`;
+                                },
+                                afterBody: items => {
+                                    if (lpHistorySelectedPlayers.length !== 2 || !items.length) return [];
+
+                                    const dateIndex = items[0].dataIndex;
+                                    const selectedDatasets = lpHistoryChart.data.datasets.filter(dataset =>
+                                        lpHistorySelectedPlayers.includes(dataset.puuid) &&
+                                        lpHistoryChart.isDatasetVisible(lpHistoryChart.data.datasets.indexOf(dataset))
+                                    );
+
+                                    if (selectedDatasets.length !== 2) return [];
+
+                                    const first = selectedDatasets[0];
+                                    const second = selectedDatasets[1];
+                                    const firstValue = first.data[dateIndex];
+                                    const secondValue = second.data[dateIndex];
+
+                                    if (firstValue === null || secondValue === null || firstValue === undefined || secondValue === undefined) {
+                                        return ["Comparación: falta una captura de uno de los jugadores en esta fecha."];
+                                    }
+
+                                    const difference = Math.abs(Number(firstValue) - Number(secondValue));
+                                    const prefix = lpHistoryMode === "delta" ? "Diferencia de variación" : "Diferencia de LP";
+                                    return [
+                                        `${prefix}: ${difference} LP`,
+                                        `${first.name}: ${firstValue > 0 && lpHistoryMode === "delta" ? "+" : ""}${firstValue} · ${second.name}: ${secondValue > 0 && lpHistoryMode === "delta" ? "+" : ""}${secondValue}`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: "rgba(255,255,255,0.035)" },
+                            ticks: {
+                                color: "#777",
+                                maxTicksLimit: 14,
+                                autoSkip: true,
+                                maxRotation: 0,
+                                callback: value => formatLPHistoryDate(dates[value] || value)
+                            }
+                        },
+                        y: {
+                            grace: "5%",
+                            beginAtZero: lpHistoryMode === "delta",
+                            title: {
+                                display: true,
+                                text: lpHistoryMode === "absolute" ? "LP en escala de rango" : "LP ganados / perdidos desde la captura anterior",
+                                color: "#888"
+                            },
+                            grid: {
+                                color: context => lpHistoryMode === "delta" && context.tick.value === 0
+                                    ? "rgba(200,170,110,0.55)"
+                                    : "rgba(255,255,255,0.05)",
+                                lineWidth: context => lpHistoryMode === "delta" && context.tick.value === 0 ? 2 : 1
+                            },
+                            ticks: {
+                                color: "#777",
+                                callback: value => lpHistoryMode === "absolute" ? `${value}` : `${value > 0 ? "+" : ""}${value}`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderLPHistoryLegend(datasets) {
+            const container = document.getElementById("lpHistoryLegend");
+            container.innerHTML = "";
+
+            datasets.forEach(dataset => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "lp-legend-item";
+                button.title = "Pulsa para ocultar o mostrar este jugador";
+                button.dataset.puuid = dataset.puuid;
+
+                const icon = document.createElement("img");
+                const iconId = Number(dataset.profileIcon) || 29;
+                icon.src = `https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${iconId}.png`;
+                icon.alt = "";
+                icon.onerror = () => { icon.src = "https://ddragon.leagueoflegends.com/cdn/16.2.1/img/profileicon/29.png"; };
+
+                const line = document.createElement("span");
+                line.className = "lp-legend-color";
+                line.style.backgroundColor = dataset.color;
+
+                const name = document.createElement("span");
+                name.className = "lp-legend-name";
+                name.textContent = dataset.label;
+
+                const state = document.createElement("span");
+                state.className = "lp-legend-state";
+                state.textContent = "Visible";
+
+                button.append(icon, line, name, state);
+                button.addEventListener("click", () => toggleLPHistoryVisibility(dataset.puuid));
+                container.appendChild(button);
+            });
+
+            updateLPHistoryLegendState();
+        }
+
+        function updateLPHistoryLegendState() {
+            document.querySelectorAll(".lp-legend-item").forEach(button => {
+                const puuid = button.dataset.puuid;
+                const visible = lpHistoryVisiblePlayers.has(puuid);
+                const selected = lpHistorySelectedPlayers.includes(puuid);
+                button.classList.toggle("is-hidden", !visible);
+                button.classList.toggle("is-selected", selected);
+                const state = button.querySelector(".lp-legend-state");
+                if (state) state.textContent = selected ? "Comparando" : (visible ? "Visible" : "Oculto");
+            });
+        }
+
+        function toggleLPHistoryVisibility(puuid) {
+            if (!lpHistoryChart) return;
+            const index = lpHistoryChart.data.datasets.findIndex(dataset => dataset.puuid === puuid);
+            if (index < 0) return;
+
+            const currentlyVisible = lpHistoryChart.isDatasetVisible(index);
+            lpHistoryChart.setDatasetVisibility(index, !currentlyVisible);
+
+            if (currentlyVisible) {
+                lpHistoryVisiblePlayers.delete(puuid);
+                lpHistorySelectedPlayers = lpHistorySelectedPlayers.filter(id => id !== puuid);
+            } else {
+                lpHistoryVisiblePlayers.add(puuid);
+            }
+
+            lpHistoryChart.update();
+            updateLPHistoryLegendState();
+        }
+
+        function toggleLPHistoryComparison(puuid) {
+            if (!lpHistoryVisiblePlayers.has(puuid)) return;
+
+            if (lpHistorySelectedPlayers.includes(puuid)) {
+                lpHistorySelectedPlayers = lpHistorySelectedPlayers.filter(id => id !== puuid);
+            } else {
+                if (lpHistorySelectedPlayers.length >= 2) {
+                    lpHistorySelectedPlayers.shift();
+                }
+                lpHistorySelectedPlayers.push(puuid);
+            }
+
+            if (lpHistoryChart) {
+                lpHistoryChart.data.datasets.forEach(dataset => {
+                    dataset.borderWidth = lpHistorySelectedPlayers.includes(dataset.puuid) ? 3 : 2;
+                });
+                lpHistoryChart.update("none");
+            }
+            updateLPHistoryLegendState();
+        }
+
+        function setLPHistoryMode(mode) {
+            if (!lpHistoryPayload || !lpHistoryPayload.players) return;
+            if (mode !== "absolute" && mode !== "delta") return;
+            if (lpHistoryMode === mode) return;
+
+            lpHistoryMode = mode;
+            document.getElementById("lpModeAbsolute").classList.toggle("active", mode === "absolute");
+            document.getElementById("lpModeDelta").classList.toggle("active", mode === "delta");
+
+            const players = lpHistoryPayload.players.filter(player =>
+                player && player.puuid && Array.isArray(player.history) && player.history.length > 0
+            );
+            renderLPHistory(players);
+        }
+
+        document.getElementById("lpModeAbsolute").addEventListener("click", () => setLPHistoryMode("absolute"));
+        document.getElementById("lpModeDelta").addEventListener("click", () => setLPHistoryMode("delta"));
+
+        // Usa un listener adicional para no reemplazar el window.onload existente.
+        window.addEventListener("load", loadLPHistory);
+
     </script>
 </body>
 
